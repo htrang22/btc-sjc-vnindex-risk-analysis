@@ -82,12 +82,16 @@ def _generic_starts(name: str, egarch_order: Order3, variance: float) -> list[np
     return starts
 
 
-def _robust_fit(model, *, last_obs: int, starts: list[np.ndarray | None]):
+def _robust_fit(model, *, last_obs: int, starts: list[np.ndarray | None], label: str):
     """Fit from several starting values and keep the highest log-likelihood.
 
     The default starting values of ``arch`` occasionally land the EGARCH
     optimizer in a degenerate optimum on the shorter early windows, which makes
     the variance filter explode out of sample.
+
+    Only converged fits are kept: forecasts from a non-converged estimate would
+    enter the forecast comparison and the VaR/ES backtests unnoticed, so the
+    run stops instead and ``label`` names the window that failed.
     """
     best = None
     for start in starts:
@@ -100,12 +104,13 @@ def _robust_fit(model, *, last_obs: int, starts: list[np.ndarray | None]):
                 continue
         if not np.all(np.isfinite(fit.params)) or not np.isfinite(fit.loglikelihood):
             continue
-        key = (fit.convergence_flag == 0, fit.loglikelihood)
-        if best is None or key > best[0]:
-            best = (key, fit)
+        if fit.convergence_flag != 0:
+            continue
+        if best is None or fit.loglikelihood > best.loglikelihood:
+            best = fit
     if best is None:
-        raise RuntimeError("all starting values failed")
-    return best[1]
+        raise RuntimeError(f"{label}: no starting value produced a converged fit")
+    return best
 
 
 def _cumulative(variance: pd.DataFrame, horizon: int) -> np.ndarray:
@@ -160,7 +165,8 @@ def walk_forward(
                                **_arch_spec(name, egarch_order))
             starts = [None, previous.get(name)] + _generic_starts(
                 name, egarch_order, float(np.mean(e[:t0] ** 2)))
-            fit = _robust_fit(model, last_obs=t0, starts=starts)
+            fit = _robust_fit(model, last_obs=t0, starts=starts,
+                              label=f"{asset} {name} block {block} (N={t0})")
             previous[name] = fit.params.to_numpy()
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
