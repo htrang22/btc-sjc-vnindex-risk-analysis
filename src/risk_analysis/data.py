@@ -91,7 +91,7 @@ def describe_volatility(data: pd.DataFrame) -> pd.DataFrame:
             "75%": data.quantile(0.75),
             "Max": data.max(),
             "Skewness": data.apply(lambda x: skew(x.dropna(), bias=False)),
-            "Kurtosis": data.apply(
+            "Kurtosis (Pearson)": data.apply(
                 lambda x: kurtosis(x.dropna(), fisher=False, bias=False)
             ),
         }
