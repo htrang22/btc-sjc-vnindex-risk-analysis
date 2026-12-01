@@ -170,7 +170,7 @@ Bước 1–3 ước lượng trên toàn mẫu nên chỉ mô tả dữ liệu 
    - **Student-t tham số:** phân vị và ES của phân phối t chuẩn hóa phương sai đơn vị, với ν ước lượng trong cửa sổ.
    - **Filtered historical simulation (FHS):** phân vị và trung bình đuôi thực nghiệm của phần dư chuẩn hóa trong mẫu, nhân với σ dự báo.
 6. **Backtest VaR:** Kupiec (tần suất vi phạm), Christoffersen (vi phạm độc lập và kiểm định có điều kiện), Basel traffic light cho VaR 99% (toàn bộ giai đoạn ngoài mẫu và 250 ngày cuối).
-7. **Backtest ES:** McNeil–Frey (phần dư vượt ngưỡng $(L_t - ES_t)/\sigma_t$ có trung bình 0, bootstrap một phía) và Acerbi–Szekely $Z_2$ (p-value mô phỏng 5.000 lần từ chính phân phối dự báo).
+7. **Backtest ES:** McNeil–Frey (phần dư vượt ngưỡng $(L_t - ES_t)/\sigma_t$ có trung bình 0, bootstrap một phía) và Acerbi–Szekely $Z_2$ (p-value mô phỏng 5.000 lần từ chính phân phối dự báo). Cả hai p-value dùng hiệu chỉnh mô phỏng hữu hạn $(1 + \#\{\text{cực trị}\})/(1 + B)$, với $B$ là số lần mô phỏng hợp lệ nên p-value không bao giờ bằng đúng 0. Các lần bootstrap suy biến (độ lệch chuẩn bằng 0) hoặc thống kê không hữu hạn bị loại; p-value là NaN khi thống kê quan sát không xác định hoặc còn dưới 50% lần mô phỏng hợp lệ (thường gặp khi chỉ có 2–3 ngày vi phạm VaR).
 8. **Kiểm định trên dữ liệu mới (Bước 4C):** dữ liệu sau 01/08/2026 không tham gia vào bất kỳ lựa chọn nào: bậc mô hình, benchmark, cửa sổ, tần suất ước lượng lại và các ngưỡng đều được cố định trước. Walk-forward chạy tiếp vào phần dữ liệu mới theo đúng quy trình, rồi các bước 4–7 được đánh giá lại chỉ trên các ngày mới.
 
    | Tài sản | Holdout | Số ngày |

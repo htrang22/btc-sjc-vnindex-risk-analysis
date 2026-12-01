@@ -164,22 +164,52 @@ def traffic_light(hits: np.ndarray, alpha: float) -> str:
 # ---------------------------------------------------------------------------
 
 
+# A Monte Carlo p-value is reported only when at least this share of the
+# requested draws produced a finite, non-degenerate statistic.
+MIN_VALID_DRAW_SHARE = 0.5
+
+
+def monte_carlo_pvalue(extreme: np.ndarray, requested: int) -> float:
+    """Finite-simulation p-value (1 + #extreme) / (1 + B) over the valid draws.
+
+    ``extreme`` holds one boolean per valid draw: whether that draw is at least
+    as extreme as the observed statistic. B is the number of valid draws, so the
+    p-value is never exactly 0 (Davison & Hinkley 1997, eq. 4.11). Returns NaN
+    when fewer than ``MIN_VALID_DRAW_SHARE * requested`` draws are valid.
+    """
+    valid = len(extreme)
+    if valid == 0 or valid < MIN_VALID_DRAW_SHARE * requested:
+        return np.nan
+    return float((1 + np.sum(extreme)) / (1 + valid))
+
+
 def mcneil_frey(loss: np.ndarray, es: np.ndarray, sigma: np.ndarray, hits: np.ndarray,
                 *, rng: np.random.Generator, n_boot: int = 5000) -> tuple[float, float]:
     """Exceedance residuals (L - ES) / sigma on VaR-violation days have mean 0 under H0.
 
     One-sided bootstrap p-value against mean > 0 (ES underestimates the tail loss).
+    The p-value is NaN when the observed t-statistic is undefined (non-finite
+    residuals or zero spread). Bootstrap resamples with zero spread have no
+    t-statistic and are dropped rather than counted as t = 0.
     """
     r = ((loss - es) / sigma)[hits]
     if len(r) < 2:
         return np.nan, np.nan
-    t_obs = r.mean() / (r.std(ddof=1) / np.sqrt(len(r)))
+    if not np.all(np.isfinite(r)):
+        return np.nan, np.nan
+    sd_obs = r.std(ddof=1)
+    if not (np.isfinite(sd_obs) and sd_obs > 0):
+        return float(r.mean()), np.nan
+    t_obs = r.mean() / (sd_obs / np.sqrt(len(r)))
+    if not np.isfinite(t_obs):
+        return float(r.mean()), np.nan
     centered = r - r.mean()
     draws = rng.choice(centered, size=(n_boot, len(r)), replace=True)
     sd = draws.std(axis=1, ddof=1)
-    t_boot = np.divide(draws.mean(axis=1), sd / np.sqrt(len(r)),
-                       out=np.zeros(n_boot), where=sd > 0)
-    return r.mean(), float((t_boot >= t_obs).mean())
+    valid = np.isfinite(sd) & (sd > 0)
+    t_boot = draws[valid].mean(axis=1) / (sd[valid] / np.sqrt(len(r)))
+    t_boot = t_boot[np.isfinite(t_boot)]
+    return float(r.mean()), monte_carlo_pvalue(t_boot >= t_obs, n_boot)
 
 
 def acerbi_szekely_z2(loss: np.ndarray, var: np.ndarray, es: np.ndarray, alpha: float) -> float:
@@ -193,12 +223,16 @@ def z2_pvalue(observed: float, draws_z: np.ndarray, mean: np.ndarray, sigma: np.
     """One-sided p-value P(Z2 <= observed) with losses simulated from the forecast model.
 
     ``draws_z`` has shape (simulations, T): standardized shocks drawn from the
-    model's own predictive distribution for each day.
+    model's own predictive distribution for each day. NaN when the observed Z2
+    is not finite; simulated Z2 values that are not finite are dropped.
     """
+    if not np.isfinite(observed):
+        return np.nan
     losses_sim = -(mean + sigma * draws_z)
     hits = losses_sim > var
     z2 = 1 - np.sum(losses_sim * hits / es, axis=1) / (len(mean) * alpha)
-    return float((z2 <= observed).mean())
+    z2 = z2[np.isfinite(z2)]
+    return monte_carlo_pvalue(z2 <= observed, draws_z.shape[0])
 
 
 def simulate_shocks(result: WalkForward, table: pd.DataFrame, method: str,
