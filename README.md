@@ -165,7 +165,9 @@ Bước 1–3 ước lượng trên toàn mẫu nên chỉ mô tả dữ liệu 
 4. **Đánh giá dự báo:** dữ liệu ngày không có realized variance trong ngày, nên dùng bình phương phần dư ARMA làm proxy (tổng 5 ngày cho horizon 5).
    - Hàm tổn thất **QLIKE** và **MSE** trên phương sai: hai hàm này xếp hạng mô hình đúng như khi dùng phương sai thật, dù proxy nhiễu (Patton, 2011). **MAE** trên độ lệch chuẩn không có tính chất này, chỉ dùng để tham khảo.
    - **Hồi quy Mincer–Zarnowitz** proxy $= a + b \cdot$ dự báo, kiểm định Wald $a = 0, b = 1$ với sai số chuẩn HAC.
-   - **Diebold–Mariano** so EGARCH-t với từng benchmark trên QLIKE và MSE, có hiệu chỉnh mẫu nhỏ Harvey–Leybourne–Newbold.
+   - **Diebold–Mariano** so EGARCH-t với từng benchmark trên QLIKE và MSE. Kết quả chính dùng phương sai HAC Newey–West (Bartlett kernel, 4–5 lag, ít nhất $h-1$), nhân hệ số hiệu chỉnh mẫu nhỏ Harvey–Leybourne–Newbold (HLN). Hệ số HLN được suy ra cho ước lượng phương sai chuẩn (uniform kernel, cắt ở $h-1$), nên ở đây nó chỉ là hiệu chỉnh gần đúng áp lên thống kê HAC mở rộng.
+   - **Kiểm tra độ nhạy của DM:** bảng `diebold_mariano.csv` báo cáo thêm thống kê HLN-DM chuẩn (uniform kernel, cắt ở $h-1$, autocovariance chia cho $n$). Phương sai này có thể âm; khi đó p-value là NaN và được gắn cờ. Cột `Differs at 5%` đánh dấu các cặp mà hai cách cho kết luận khác nhau ở mức 5%. Kết luận chính đọc theo HAC mở rộng vì chênh lệch loss $d_t$ vẫn tự tương quan rõ ngay ở $h = 1$: kiểm định Ljung–Box (5 lag) bác bỏ ở 10/24 cặp, mạnh nhất ở SJC theo MSE (tự tương quan bậc 1 ≈ 0,65). Cắt ở $h - 1 = 0$ lag sẽ đánh giá thấp sai số chuẩn ở những cặp này.
+   - Mincer–Zarnowitz giữ băng thông Newey–West mở rộng một cách có chủ đích, vì biến giải thích (dự báo phương sai) rất bền nên sai số tự tương quan xa hơn $h-1$.
 5. **VaR và ES 1 ngày** ở mức 95% và 99% từ dự báo trung bình ARMA và σ của EGARCH-t, theo hai cách:
    - **Student-t tham số:** phân vị và ES của phân phối t chuẩn hóa phương sai đơn vị, với ν ước lượng trong cửa sổ.
    - **Filtered historical simulation (FHS):** phân vị và trung bình đuôi thực nghiệm của phần dư chuẩn hóa trong mẫu, nhân với σ dự báo.
@@ -351,7 +353,7 @@ Phần này tóm tắt nhận xét sau output trong hai notebook. Nhận xét đ
 | VN-Index | 1 ngày | **1,525** | 1,577 | 1,538 | 1,614 | 1,660 |
 | | 5 ngày | 3,232 | **3,231** | 3,263 | 3,274 | 3,299 |
 
-- **VN-Index: EGARCH-t dự báo tốt nhất.** Mô hình đứng đầu cả ba hàm tổn thất ở horizon 1 ngày, và đứng đầu MSE, MAE ở horizon 5 ngày. Tuy vậy, chênh lệch với benchmark chưa có ý nghĩa ở mức 5% (Diebold–Mariano, mọi p ≥ 0,08), vì mẫu ngoài chỉ có 247 ngày. Hệ số Mincer–Zarnowitz b = 0,62, tức dự báo phản ứng mạnh hơn mức cần thiết.
+- **VN-Index: EGARCH-t dự báo tốt nhất.** Mô hình đứng đầu cả ba hàm tổn thất ở horizon 1 ngày, và đứng đầu MSE, MAE ở horizon 5 ngày. Tuy vậy, chênh lệch với benchmark chưa có ý nghĩa ở mức 5% (Diebold–Mariano, mọi p ≥ 0,078), vì mẫu ngoài chỉ có 247 ngày. Riêng GJR-t theo MSE 1 ngày, cách HLN-DM chuẩn cho p = 0,034, nhưng chênh lệch loss của cặp này tự tương quan nên không xem đây là kết quả vững. Hệ số Mincer–Zarnowitz b = 0,62, tức dự báo phản ứng mạnh hơn mức cần thiết.
 - **Bitcoin: EWMA tốt nhất, EGARCH-t kém nhất.** EWMA tốt hơn EGARCH-t có ý nghĩa thống kê ở horizon 1 ngày (QLIKE p = 0,019; MSE p < 0,001). EWMA cũng là mô hình duy nhất không bị Mincer–Zarnowitz bác bỏ (p = 0,085). Ba mô hình GARCH họ t gần như ngang nhau.
 - **Vàng SJC: GARCH-t tốt nhất, EGARCH-t kém có ý nghĩa.** GARCH-t tốt hơn EGARCH-t ở horizon 1 ngày (QLIKE p = 0,010), GJR-t cũng vậy (p = 0,031). EGARCH-t phản ứng quá mạnh với cú sốc: sau biến động tháng 4/2025, σ dự báo vọt lên 8,7% trong khi GJR-t chỉ khoảng 4% và EWMA dưới 3%. Mincer–Zarnowitz cho b = 0,05, gần như không có thông tin. Điều này nhất quán với phần dư chuẩn hóa có phương sai chỉ 0,5 ở Bước 1.
 - **Tham số EGARCH không ổn định theo thời gian** (`egarch_parameters_by_window.csv`) và đây là nguyên nhân chính:
@@ -394,7 +396,7 @@ Giai đoạn holdout **yên tĩnh hơn rõ rệt** so với 250 ngày trước �
 
 *QLIKE trung bình trên các ngày holdout, càng thấp càng tốt.*
 
-- **Bitcoin: kết luận đảo chiều theo hướng có lợi cho EGARCH-t.** Ở phần A, EGARCH-t kém nhất và thua EWMA có ý nghĩa. Trên holdout, EGARCH-t gần ngang GJR-t và tốt hơn EWMA, phương sai trượt, nhưng chưa có ý nghĩa ở horizon 1 ngày. Ở horizon 5 ngày, EGARCH-t tốt hơn GARCH-t có ý nghĩa theo MSE (p = 0,038). Lý do nằm ở bảng tham số: trong các cửa sổ dùng cho holdout, α của EGARCH ổn định trong khoảng 0,198–0,216, không còn âm như 9 cửa sổ đầu ở phần A.
+- **Bitcoin: kết luận đảo chiều theo hướng có lợi cho EGARCH-t.** Ở phần A, EGARCH-t kém nhất và thua EWMA có ý nghĩa. Trên holdout, EGARCH-t gần ngang GJR-t và tốt hơn EWMA, phương sai trượt, nhưng chưa có ý nghĩa ở horizon 1 ngày. Ở horizon 5 ngày, EGARCH-t tốt hơn GARCH-t có ý nghĩa theo MSE (p = 0,038), nhưng kết quả này không vững: cách HLN-DM chuẩn cho p = 0,070. Lý do nằm ở bảng tham số: trong các cửa sổ dùng cho holdout, α của EGARCH ổn định trong khoảng 0,198–0,216, không còn âm như 9 cửa sổ đầu ở phần A.
 - **Vàng SJC: EGARCH-t kém nhất, lần này có ý nghĩa với mọi benchmark** (QLIKE 1 ngày p ≤ 0,027; MSE p ≤ 0,001). Mô hình có α ≈ 0,50 nên sau mỗi cú sốc nhỏ, σ dự báo vẫn cao gấp 1,5–2 lần các mô hình khác trong suốt giai đoạn yên tĩnh. Kết quả của phần A được xác nhận.
 - **VN-Index: lợi thế của EGARCH-t ở phần A không lặp lại.** EGARCH-t đứng cuối trên holdout, nhưng ở horizon 1 ngày không chênh lệch nào có ý nghĩa (mọi p ≥ 0,14). Ở horizon 5 ngày, phương sai trượt tốt hơn EGARCH-t có ý nghĩa (QLIKE p = 0,024; MSE p = 0,013). Tham số vẫn ổn định (α ≈ 0,23, γ ≈ −0,12), nên đây là mô hình phản ứng quá mạnh trong giai đoạn yên tĩnh chứ không phải mô hình bị gãy.
 - **Mincer–Zarnowitz:** với SJC và VN-Index, hệ số b âm ở hầu hết mô hình. Khi biến động gần như phẳng, không mô hình nào bắt được dao động ngày qua ngày, nên kiểm định này ít thông tin trên holdout.
@@ -443,6 +445,8 @@ Các kết luận phản ánh mẫu dữ liệu và đặc tả mô hình của 
 - **Thiếu biến vĩ mô:** chưa đưa lãi suất, lạm phát, tỷ giá, giá vàng thế giới hay chỉ số quốc tế vào mô hình, nên chưa giải thích được nguyên nhân kinh tế của các thay đổi.
 - **Dự báo ngoài mẫu (Bước 4):**
   - Proxy biến động là bình phương lợi suất ngày, rất nhiễu. Kiểm định Diebold–Mariano vì vậy có độ mạnh thấp, nhất là với VN-Index (247 ngày).
+  - Kết luận của Diebold–Mariano phụ thuộc cách ước lượng phương sai ở 7/48 cặp trên mẫu chính và 1/48 cặp trên holdout (cột `Differs at 5%`). Các kết luận nêu ở mục 6 về Bitcoin (EWMA) và SJC (GARCH-t, GJR-t theo QLIKE 1 ngày) giữ nguyên dưới cả hai cách.
+  - Kiểm định DM giả định không có sai số ước lượng tham số. Walk-forward với cửa sổ mở rộng và ước lượng lại mỗi 20 quan sát nằm ngoài giả định này. Kiểm định Giacomini–White phù hợp hơn về lý thuyết nhưng chưa được cài đặt; bản chuẩn của kiểm định này cũng yêu cầu cửa sổ trượt thay vì cửa sổ mở rộng.
   - VaR 99% của VN-Index chỉ kỳ vọng 2,5 vi phạm, nên kiểm định Kupiec và Christoffersen gần như không phân biệt được mô hình tốt và mô hình kém.
   - Bậc ARMA/EGARCH được cố định theo kết quả chọn trên toàn mẫu ở Bước 1, nên không hoàn toàn ngoài mẫu. Chỉ tham số được ước lượng lại theo thời gian.
   - Dự báo 5 ngày của EGARCH dùng bootstrap, khác cách tính công thức đóng của GARCH và GJR. Proxy 5 ngày bỏ qua phần trung bình ARMA cộng dồn.
@@ -467,6 +471,7 @@ Những lựa chọn dưới đây ảnh hưởng trực tiếp đến kết lu�
 | **Ước lượng mỗi cửa sổ từ nhiều điểm khởi tạo** | Điểm khởi tạo mặc định của `arch` có lúc đưa EGARCH vào nghiệm suy biến, làm dự báo bùng nổ. Các điểm khởi tạo thêm chỉ dùng thông tin trong cửa sổ, gồm tham số của cửa sổ trước, nên không nhìn trước dữ liệu. | Tốn thêm thời gian chạy. |
 | **Dự báo nhiều bước của EGARCH bằng bootstrap** | Với sai số Student-t, phương sai nhiều bước của EGARCH không hữu hạn. Mô phỏng từ phân phối t cho kết quả trung bình không ổn định (có ngày lên tới hàng tỷ). | Dự báo 5 ngày của EGARCH phụ thuộc phân phối thực nghiệm trong mẫu. |
 | **Holdout: chạy tiếp walk-forward, không đóng băng tham số** | Kiểm định cả quy trình đúng như khi dùng thật: mô hình tiếp tục được ước lượng lại mỗi 20 quan sát. Đặc tả và mọi tham số cấu hình được cố định trước khi xem dữ liệu mới. | Không tách được phần đóng góp của việc ước lượng lại so với tham số tại 01/08/2026. |
+| **Diebold–Mariano: HAC mở rộng làm kết quả chính, HLN-DM chuẩn làm đối chiếu** | Chênh lệch loss của hai dự báo biến động sai đặc tả vẫn tự tương quan ngay ở horizon 1 ngày, vì khoảng cách giữa hai dự báo phương sai kéo dài nhiều ngày. Ljung–Box bác bỏ ở 10/24 cặp horizon 1 ngày. Cắt ở $h-1$ lag như cách chuẩn sẽ làm p-value nhỏ hơn thực tế. | Hệ số HLN không được suy ra cho HAC mở rộng nên chỉ là hiệu chỉnh gần đúng. Cả hai p-value đều được báo cáo. |
 | **Chỉ lưu σ và VaR/ES theo ngày, không lưu dự báo benchmark** | Dự báo EWMA và phương sai trượt cho phép khôi phục bình phương lợi suất đầu vào, vốn không được tái phân phối. | Người đọc không vẽ lại được hình so sánh benchmark nếu không có dữ liệu. |
 
 ## 10. Lịch sử dự án

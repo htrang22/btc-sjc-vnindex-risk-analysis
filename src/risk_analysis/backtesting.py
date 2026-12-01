@@ -56,7 +56,12 @@ def loss_table(result: WalkForward, horizon: int, models: tuple[str, ...]) -> pd
 
 
 def mincer_zarnowitz(result: WalkForward, horizon: int, models: tuple[str, ...]) -> pd.DataFrame:
-    """proxy = a + b * forecast + u; H0: a = 0, b = 1 (HAC Wald test)."""
+    """proxy = a + b * forecast + u; H0: a = 0, b = 1 (HAC Wald test).
+
+    Keeps the extended Newey-West bandwidth on purpose, unlike the canonical
+    DM check: the regressor (a variance forecast) is highly persistent, so the
+    errors are autocorrelated well beyond h-1 lags.
+    """
     data = _paired(result, horizon, models)
     proxy = data[f"realized{horizon}"].to_numpy()
     lags = _hac_lags(len(proxy), horizon)
@@ -81,31 +86,67 @@ def diebold_mariano(
 ) -> pd.DataFrame:
     """d = L(benchmark) - L(reference). DM > 0 means the reference is more accurate.
 
-    Uses the Harvey-Leybourne-Newbold small-sample correction and a Student-t
-    reference distribution with n-1 degrees of freedom.
+    Two variance estimators for the mean of d are reported:
+
+    * Main result (extended HAC-DM): Newey-West with a Bartlett kernel and
+      ``_hac_lags`` lags (at least h-1). The loss differential of two
+      misspecified volatility forecasts stays autocorrelated even at h = 1,
+      because the gap between their variance forecasts is persistent, so the
+      h-1 truncation is not enough. The Harvey-Leybourne-Newbold factor was
+      derived for the canonical estimator below; here it is applied to the
+      extended HAC statistic as an approximate small-sample correction.
+    * Canonical HLN-DM (sensitivity check): uniform kernel truncated at h-1,
+      autocovariances divided by n, as in Diebold-Mariano (1995) and
+      Harvey-Leybourne-Newbold (1997). This estimator can be negative; the
+      statistic is then NaN and ``Canonical variance negative`` is True.
+
+    Both statistics are compared with a Student-t distribution with n-1 degrees
+    of freedom. ``Differs at 5%`` flags pairs where the two estimators reach
+    different conclusions at the 5% level.
     """
     data = _paired(result, horizon, models)
     proxy = data[f"realized{horizon}"].to_numpy()
     base = losses(proxy, data[f"var{horizon}_{reference}"].to_numpy())[loss]
     n = len(proxy)
     lags = _hac_lags(n, horizon)
+    hln = np.sqrt((n + 1 - 2 * horizon + horizon * (horizon - 1) / n) / n)
     rows = []
     for model in models:
         if model == reference:
             continue
         d = losses(proxy, data[f"var{horizon}_{model}"].to_numpy())[loss] - base
         fit = sm.OLS(d, np.ones(n)).fit(cov_type="HAC", cov_kwds={"maxlags": lags})
-        dm = fit.tvalues[0]
-        hln = np.sqrt((n + 1 - 2 * horizon + horizon * (horizon - 1) / n) / n)
-        stat = dm * hln
+        stat = fit.tvalues[0] * hln
+        p_value = 2 * stats.t.sf(abs(stat), n - 1)
+
+        variance = _canonical_dm_variance(d, horizon)
+        negative = not variance > 0
+        stat_canon = np.nan if negative else d.mean() / np.sqrt(variance / n) * hln
+        p_canon = np.nan if negative else 2 * stats.t.sf(abs(stat_canon), n - 1)
+
         rows.append({
             "Asset": result.asset, "Horizon": horizon, "Loss": loss,
             "Reference": reference, "Benchmark": model,
-            "Mean loss diff": d.mean(), "DM (HLN)": stat,
-            "p-value two-sided": 2 * stats.t.sf(abs(stat), n - 1),
+            "Mean loss diff": d.mean(),
+            "Variance estimator": f"Bartlett, NW lags={lags}",
+            "DM (HLN)": stat,
+            "p-value two-sided": p_value,
             "Better": reference if stat > 0 else model,
+            "Canonical estimator": f"uniform, h-1 lags={horizon - 1}",
+            "DM canonical (HLN)": stat_canon,
+            "p-value canonical": p_canon,
+            "Canonical variance negative": negative,
+            "Differs at 5%": (not negative) and ((p_value < 0.05) != (p_canon < 0.05)),
         })
     return pd.DataFrame(rows)
+
+
+def _canonical_dm_variance(d: np.ndarray, horizon: int) -> float:
+    """gamma_0 + 2 * sum_{k=1}^{h-1} gamma_k, autocovariances divided by n."""
+    n = len(d)
+    e = d - d.mean()
+    gamma = [e @ e / n] + [e[k:] @ e[:-k] / n for k in range(1, horizon)]
+    return float(gamma[0] + 2 * sum(gamma[1:]))
 
 
 # ---------------------------------------------------------------------------
